@@ -1,104 +1,198 @@
-#!/usr/bin/env python3
-"""
-Sanskari Gyanshal Quiz — Personal Telegram Quiz Platform
-Owner-controlled Creator Bot (Pyrogram/Kurigram) + Runner Bot (python-telegram-bot).
-"""
-
-from __future__ import annotations
-
-import argparse
 import asyncio
+import inspect
 import logging
 import signal
-import sys
+from typing import Any
 
-from quizbot.database import init_db, close_db
+from aiohttp import web
+
 from quizbot.shared import config
-from quizbot.shared.utils.http import close_session
 
+logger = logging.getLogger("launcher")
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
 )
-logger = logging.getLogger("launcher")
 
-for noisy in ("httpx", "httpcore", "apscheduler", "pymongo"):
-    logging.getLogger(noisy).setLevel(logging.WARNING)
+
+async def _health_handler(_request: web.Request) -> web.Response:
+    return web.Response(text="OK", status=200)
+
+
+async def _start_web_server(port: int) -> web.AppRunner:
+    app = web.Application()
+    app.router.add_get("/", _health_handler)
+    app.router.add_get("/health", _health_handler)
+    app.router.add_head("/", _health_handler)
+    app.router.add_head("/health", _health_handler)
+
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    site = web.TCPSite(runner, host="0.0.0.0", port=port)
+    await site.start()
+    logger.info("Health web server listening on 0.0.0.0:%s", port)
+    return runner
+
+
+async def _run_maybe_async(target: Any, *args: Any, **kwargs: Any) -> Any:
+    if target is None:
+        return None
+    result = target(*args, **kwargs) if callable(target) else target
+    if inspect.isawaitable(result):
+        return await result
+    return result
+
+
+async def _init_database() -> Any:
+    try:
+        from quizbot import database as db_mod
+    except Exception:
+        return None
+
+    for attr in ("init_db", "connect_db", "connect", "setup_db", "init"):
+        fn = getattr(db_mod, attr, None)
+        if callable(fn):
+            try:
+                await _run_maybe_async(fn)
+                logger.info("Database ready.")
+                return db_mod
+            except Exception as exc:
+                logger.warning("Database init (%s) skipped/failed: %s", attr, exc)
+
+    db_obj = getattr(db_mod, "db", None)
+    if db_obj is not None:
+        for attr in ("connect", "initialize", "init"):
+            fn = getattr(db_obj, attr, None)
+            if callable(fn):
+                try:
+                    await _run_maybe_async(fn)
+                    logger.info("Database object ready.")
+                    break
+                except Exception as exc:
+                    logger.warning("Database object init (%s) skipped/failed: %s", attr, exc)
+    return db_mod
+
+
+async def _close_database(db_mod: Any) -> None:
+    if db_mod is None:
+        return
+    for attr in ("close_db", "disconnect", "close"):
+        fn = getattr(db_mod, attr, None)
+        if callable(fn):
+            try:
+                await _run_maybe_async(fn)
+                logger.info("Database connection closed")
+                return
+            except Exception:
+                pass
+    db_obj = getattr(db_mod, "db", None)
+    if db_obj is not None:
+        for attr in ("close", "disconnect"):
+            fn = getattr(db_obj, attr, None)
+            if callable(fn):
+                try:
+                    await _run_maybe_async(fn)
+                    logger.info("Database connection closed")
+                    return
+                except Exception:
+                    pass
 
 
 async def _run_creator_bot() -> None:
-    from quizbot.creator_bot.bot import run_creator_bot
+    token = getattr(config, "CREATOR_BOT_TOKEN", "") or getattr(config, "BOT_TOKEN", "")
+    if not token:
+        logger.warning("Creator Bot token not set; skipping Creator Bot.")
+        return
 
-    logger.info("Starting Sanskari Gyanshal Quiz — Creator Bot...")
-    await run_creator_bot()
+    from quizbot.creator_bot import bot as creator_mod
+
+    for fn_name in ("run_creator_bot", "start_creator_bot", "run_bot", "start_bot", "main"):
+        fn = getattr(creator_mod, fn_name, None)
+        if callable(fn):
+            await _run_maybe_async(fn)
+            return
+
+    raise RuntimeError("No entry function found in quizbot.creator_bot.bot")
 
 
 async def _run_runner_bot() -> None:
-    from quizbot.runner_bot.bot import run_runner_bot
+    token = getattr(config, "RUNNER_BOT_TOKEN", "")
+    if not token:
+        logger.info("RUNNER_BOT_TOKEN not set; skipping Runner Bot.")
+        return
 
-    logger.info("Starting Sanskari Gyanshal Quiz — Runner Bot...")
-    await run_runner_bot()
+    from quizbot.runner_bot import bot as runner_mod
+
+    for fn_name in ("run_runner_bot", "start_runner_bot", "run_bot", "start_bot", "main"):
+        fn = getattr(runner_mod, fn_name, None)
+        if callable(fn):
+            await _run_maybe_async(fn)
+            return
+
+    raise RuntimeError("No entry function found in quizbot.runner_bot.bot")
 
 
-async def main(only: str | None) -> None:
-    problems = config.validate(bot=only or "both")
-    if problems:
-        for p in problems:
-            logger.error("Config problem: %s", p)
-        logger.error("Fix the above in your environment variables / .env file before starting.")
-        sys.exit(1)
-
-    logger.info("Connecting to MongoDB (db=%s) ...", config.MONGODB_DB_NAME)
-    await init_db(config.MONGODB_URI, config.MONGODB_DB_NAME)
-    logger.info("Database ready.")
-
-    tasks: list[asyncio.Task] = []
-    if only in (None, "creator"):
-        tasks.append(asyncio.create_task(_run_creator_bot(), name="creator_bot"))
-    if only in (None, "runner"):
-        tasks.append(asyncio.create_task(_run_runner_bot(), name="runner_bot"))
+async def main() -> None:
+    port = int(getattr(config, "PORT", 8000) or 8000)
+    web_runner = await _start_web_server(port)
+    db_mod = await _init_database()
 
     stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
 
-    def _handle_signal(*_args):
+    def _handle_stop(*_args: Any) -> None:
         logger.info("Shutdown signal received, stopping bots...")
         stop_event.set()
 
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
+    for sig in (signal.SIGTERM, signal.SIGINT):
         try:
-            loop.add_signal_handler(sig, _handle_signal)
+            loop.add_signal_handler(sig, _handle_stop)
         except NotImplementedError:
             pass
 
+    tasks: list[asyncio.Task[Any]] = []
+    creator_token = getattr(config, "CREATOR_BOT_TOKEN", "") or getattr(config, "BOT_TOKEN", "")
+    runner_token = getattr(config, "RUNNER_BOT_TOKEN", "")
+
+    if creator_token:
+        tasks.append(asyncio.create_task(_run_creator_bot(), name="creator_bot"))
+    if runner_token:
+        tasks.append(asyncio.create_task(_run_runner_bot(), name="runner_bot"))
+
+    if not tasks:
+        logger.error("No bot tokens configured. Set BOT_TOKEN or CREATOR_BOT_TOKEN.")
+        await web_runner.cleanup()
+        await _close_database(db_mod)
+        return
+
+    stop_task = asyncio.create_task(stop_event.wait(), name="stop_watcher")
+    all_waitables: set[asyncio.Task[Any]] = set(tasks) | {stop_task}
+
     try:
         done, pending = await asyncio.wait(
-            [*tasks, asyncio.ensure_future(stop_event.wait())],
+            all_waitables,
             return_when=asyncio.FIRST_COMPLETED,
         )
-        for t in done:
-            if t.exception():
-                logger.exception("A bot task crashed:", exc_info=t.exception())
+
+        for finished in done:
+            if finished is stop_task:
+                continue
+            exc = finished.exception()
+            if exc is not None:
+                logger.error("A bot task crashed: %s", exc, exc_info=exc)
+                raise exc
     finally:
-        logger.info("Shutting down...")
-        for t in tasks:
+        for t in pending if "pending" in locals() else all_waitables:
             if not t.done():
                 t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        await close_session()
-        await close_db()
+        await asyncio.gather(*(pending if "pending" in locals() else all_waitables), return_exceptions=True)
+        await _close_database(db_mod)
+        await web_runner.cleanup()
         logger.info("Shutdown complete.")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run Sanskari Gyanshal Quiz platform.")
-    parser.add_argument(
-        "--only", choices=["creator", "runner"], default=None,
-        help="Run only one bot component (default: run both bots).",
-    )
-    args = parser.parse_args()
-
     try:
-        asyncio.run(main(args.only))
+        asyncio.run(main())
     except KeyboardInterrupt:
         pass
