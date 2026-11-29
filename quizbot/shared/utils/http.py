@@ -6,6 +6,23 @@ from typing import Any
 import aiohttp
 
 
+def get_session(
+    timeout: float = 30.0,
+    headers: dict[str, str] | None = None,
+    **kwargs: Any,
+) -> aiohttp.ClientSession:
+    client_timeout = (
+        timeout
+        if isinstance(timeout, aiohttp.ClientTimeout)
+        else aiohttp.ClientTimeout(total=timeout)
+    )
+    return aiohttp.ClientSession(
+        headers=headers,
+        timeout=client_timeout,
+        **kwargs,
+    )
+
+
 async def close_session(session: Any = None) -> None:
     if session is None:
         return
@@ -31,17 +48,18 @@ async def request_json(
     session: aiohttp.ClientSession | None = None,
 ) -> Any:
     own_session = session is None
-    client = session if session is not None else aiohttp.ClientSession()
+    client = session if session is not None else get_session(timeout=timeout, headers=headers)
     last_error: Exception | None = None
 
     try:
         for attempt in range(retries + 1):
             try:
                 req_kwargs: dict[str, Any] = {
-                    "headers": headers,
                     "params": params,
                     "timeout": aiohttp.ClientTimeout(total=timeout),
                 }
+                if headers is not None and not own_session:
+                    req_kwargs["headers"] = headers
                 if json_data is not None:
                     req_kwargs["json"] = json_data
                 if data is not None:
