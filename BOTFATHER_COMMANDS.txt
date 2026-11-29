@@ -1,0 +1,70 @@
+# Sanskari Gyanshal Quiz — @BotFather Commands Setup
+# Owner: @isurajsethh (ID: 8283878643)
+
+# --- Creator Bot Commands ---
+start - Start Sanskari Gyanshal Quiz Creator Bot
+create - Create a new quiz
+done - Finish and save the current quiz
+cancel - Cancel quiz creation in progress
+myquizzes - List or search your quizzes
+edit - Edit an existing quiz
+stopedit - Stop active quiz editor
+del - Delete a quiz by ID
+info - Get creator details of a quiz
+search - Search quizzes by keyword
+quiz - Search quizzes by keyword
+setpromo - Set or clear promo message on your quizzes
+listquiz - List quizzes in bot group
+delall - Delete all quizzes (owner only)
+convertall - Convert paid quizzes to free (owner only)
+ban - Ban quiz creator and delete quizzes (owner only)
+batch - List your batches
+createbatch - Create a new batch
+searchbatch - Search batches
+add - Authorize a chat for batch/quiz access
+rem - Remove authorized chat
+remall - Clear all authorized chats
+auth - Manually grant premium/access (owner only)
+removeuser - Revoke user premium/access (owner only)
+setkey - Save AI provider API key
+mykeys - List saved AI keys
+delkey - Delete saved AI keys
+settings - Creator settings & quick save config
+remove - Add words to auto-filter list
+mywords - Show filtered words list
+clearlist - Clear filtered words list
+whtml - Generate interactive HTML quiz report
+testseries - Generate PDF test series
+tsr - Generate PDF test series
+mocktest - Generate PDF test series
+help - Show Creator Bot command guide
+features - View Sanskari Gyanshal Quiz features
+limit - Show rate limit status
+gcast - Broadcast message to users (owner only)
+stopcast - Stop active broadcast (owner only)
+statses - Show platform statistics
+testapi - Test database connectivity (owner only)
+leaders - Show full leaderboard by quiz ID
+aspirants - Show full leaderboard by quiz ID
+
+# --- Runner Bot Commands ---
+start - Launch a quiz or view welcome message
+pause - Pause running quiz
+resume - Resume paused quiz
+stop - Stop running quiz
+slow - Increase per-question timer
+fast - Decrease per-question timer
+normal - Reset timer offset to default
+leaderboard - Show live leaderboard
+pollquiz - Start non-expiring poll quiz
+pollstop - Stop running poll quiz
+mix - Combine questions from multiple quizzes
+aiquiz - Generate quiz using AI
+pdfquiz - Generate quiz from PDF pages
+schedule - Schedule a quiz (IST)
+viewschedule - View scheduled quizzes
+cancelschedule - Cancel scheduled quiz
+html - Toggle HTML report generation
+pdf - Toggle PDF report generation
+trans - Toggle or set live translation language
+help - Show Runner Bot command guide
