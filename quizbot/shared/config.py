@@ -14,6 +14,23 @@ def _get_int(name: str, default: int = 0) -> int:
         return default
 
 
+def _get_float(name: str, default: float = 0.0) -> float:
+    val = os.getenv(name, "").strip()
+    if not val:
+        return default
+    try:
+        return float(val)
+    except ValueError:
+        return default
+
+
+def _get_bool(name: str, default: bool = False) -> bool:
+    val = os.getenv(name, "").strip().lower()
+    if not val:
+        return default
+    return val in ("1", "true", "yes", "on")
+
+
 def _get_list(name: str) -> list[str]:
     raw = os.getenv(name, "")
     return [item.strip() for item in raw.replace("\n", ",").split(",") if item.strip()]
@@ -40,13 +57,17 @@ MONGODB_DB_NAME: str = os.getenv(
 DATABASE_NAME: str = MONGODB_DB_NAME
 DB_NAME: str = MONGODB_DB_NAME
 
-# Owner & Admins
+# Owner, Admins & Limits
 OWNER_ID: int = _get_int("OWNER_ID", 0)
 ADMINS: list[int] = [
     int(x) for x in _get_list("ADMINS") if x.lstrip("-").isdigit()
 ]
 if OWNER_ID and OWNER_ID not in ADMINS:
     ADMINS.append(OWNER_ID)
+
+CREATOR_RATE_LIMIT_DEFAULT: int = _get_int("CREATOR_RATE_LIMIT_DEFAULT", 10)
+RATE_LIMIT_DEFAULT: int = _get_int("RATE_LIMIT_DEFAULT", CREATOR_RATE_LIMIT_DEFAULT)
+DEFAULT_QUIZ_INTERVAL: int = _get_int("DEFAULT_QUIZ_INTERVAL", 5)
 
 # Optional extras
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
@@ -69,6 +90,9 @@ class Config:
     DB_NAME = DB_NAME
     OWNER_ID = OWNER_ID
     ADMINS = ADMINS
+    CREATOR_RATE_LIMIT_DEFAULT = CREATOR_RATE_LIMIT_DEFAULT
+    RATE_LIMIT_DEFAULT = RATE_LIMIT_DEFAULT
+    DEFAULT_QUIZ_INTERVAL = DEFAULT_QUIZ_INTERVAL
     GEMINI_API_KEY = GEMINI_API_KEY
     OPENAI_API_KEY = OPENAI_API_KEY
     LOG_CHANNEL = LOG_CHANNEL
