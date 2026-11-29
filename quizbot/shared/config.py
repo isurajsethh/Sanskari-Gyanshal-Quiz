@@ -33,8 +33,12 @@ BOT_TOKENS: list[str] = _get_list("BOT_TOKENS") or [
 # MongoDB
 MONGODB_URI: str = os.getenv("MONGODB_URI", "").strip()
 MONGO_URI: str = MONGODB_URI
-DATABASE_NAME: str = os.getenv("DATABASE_NAME", "sanskari_gyanshal_quiz").strip()
-DB_NAME: str = DATABASE_NAME
+MONGODB_DB_NAME: str = os.getenv(
+    "MONGODB_DB_NAME",
+    os.getenv("DATABASE_NAME", "sanskari_gyanshal_quiz"),
+).strip()
+DATABASE_NAME: str = MONGODB_DB_NAME
+DB_NAME: str = MONGODB_DB_NAME
 
 # Owner & Admins
 OWNER_ID: int = _get_int("OWNER_ID", 0)
@@ -60,6 +64,7 @@ class Config:
     BOT_TOKENS = BOT_TOKENS
     MONGODB_URI = MONGODB_URI
     MONGO_URI = MONGO_URI
+    MONGODB_DB_NAME = MONGODB_DB_NAME
     DATABASE_NAME = DATABASE_NAME
     DB_NAME = DB_NAME
     OWNER_ID = OWNER_ID
