@@ -69,5 +69,36 @@ class Config:
     LOG_CHANNEL = LOG_CHANNEL
     PORT = PORT
 
+    @staticmethod
+    def validate(bot: str = "both") -> list[str]:
+        problems: list[str] = []
+        mode = (bot or "both").strip().lower()
+
+        if not Config.API_ID:
+            problems.append("API_ID missing")
+        if not Config.API_HASH:
+            problems.append("API_HASH missing")
+        if not Config.MONGODB_URI:
+            problems.append("MONGODB_URI missing")
+
+        has_creator = bool(Config.CREATOR_BOT_TOKEN or Config.BOT_TOKEN)
+        has_runner = bool(Config.RUNNER_BOT_TOKEN or Config.BOT_TOKEN)
+
+        if mode in ("creator", "creator_bot"):
+            if not has_creator:
+                problems.append("CREATOR_BOT_TOKEN / BOT_TOKEN missing")
+        elif mode in ("runner", "runner_bot"):
+            if not has_runner:
+                problems.append("RUNNER_BOT_TOKEN / BOT_TOKEN missing")
+        else:
+            if not has_creator and not has_runner:
+                problems.append("Bot token missing")
+
+        return problems
+
 
 config = Config()
+
+
+def validate(bot: str = "both") -> list[str]:
+    return config.validate(bot=bot)
