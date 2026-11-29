@@ -6,6 +6,7 @@ from typing import Any
 
 from aiohttp import web
 
+from quizbot.database.db import close_db, init_db
 from quizbot.shared import config
 
 logger = logging.getLogger("launcher")
@@ -34,92 +35,10 @@ async def _start_web_server(port: int) -> web.AppRunner:
     return runner
 
 
-async def _call_maybe_async(fn: Any, *args: Any, **kwargs: Any) -> Any:
-    if not callable(fn):
-        return None
-    try:
-        sig = inspect.signature(fn)
-        params = list(sig.parameters.values())
-        accepts_var_args = any(
-            p.kind == inspect.Parameter.VAR_POSITIONAL for p in params
-        )
-        positional_params = [
-            p
-            for p in params
-            if p.kind
-            in (
-                inspect.Parameter.POSITIONAL_ONLY,
-                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            )
-            and p.default is inspect.Parameter.empty
-        ]
-        if not accepts_var_args and len(positional_params) > len(args):
-            res = fn()
-        else:
-            res = fn(*args, **kwargs)
-    except (TypeError, ValueError):
-        res = fn()
-
+async def _call_entry(fn: Any) -> None:
+    res = fn()
     if inspect.isawaitable(res):
-        return await res
-    return res
-
-
-def _get_db_module() -> Any:
-    try:
-        import quizbot.database.db as db_mod
-        return db_mod
-    except Exception:
-        return None
-
-
-async def _init_database() -> Any:
-    db_mod = _get_db_module()
-    if db_mod is None:
-        logger.warning("quizbot.database.db module not found.")
-        return None
-
-    for fn_name in ("init_db", "connect_db", "connect", "setup_db", "init"):
-        fn = getattr(db_mod, fn_name, None)
-        if callable(fn):
-            try:
-                result = await _call_maybe_async(fn)
-                if result is not None:
-                    for attr_name in ("_db", "db", "_database", "database", "_client", "client"):
-                        if hasattr(db_mod, attr_name) and getattr(db_mod, attr_name) is None:
-                            try:
-                                setattr(db_mod, attr_name, result)
-                            except Exception:
-                                pass
-                logger.info("Database initialized via quizbot.database.db.%s", fn_name)
-                return db_mod
-            except Exception as exc:
-                logger.error(
-                    "Failed calling quizbot.database.db.%s: %s",
-                    fn_name,
-                    exc,
-                    exc_info=exc,
-                )
-
-    logger.warning("No callable init_db found in quizbot.database.db")
-    return db_mod
-
-
-async def _close_database(db_mod: Any) -> None:
-    if db_mod is None:
-        db_mod = _get_db_module()
-    if db_mod is None:
-        return
-
-    for fn_name in ("close_db", "disconnect", "close"):
-        fn = getattr(db_mod, fn_name, None)
-        if callable(fn):
-            try:
-                await _call_maybe_async(fn)
-                logger.info("Database connection closed")
-                return
-            except Exception:
-                pass
+        await res
 
 
 async def _run_creator_bot() -> None:
@@ -133,7 +52,7 @@ async def _run_creator_bot() -> None:
     for fn_name in ("run_creator_bot", "start_creator_bot", "run_bot", "start_bot", "main"):
         fn = getattr(creator_mod, fn_name, None)
         if callable(fn):
-            await _call_maybe_async(fn)
+            await _call_entry(fn)
             return
 
     raise RuntimeError("No entry function found in quizbot.creator_bot.bot")
@@ -142,7 +61,7 @@ async def _run_creator_bot() -> None:
 async def _run_runner_bot() -> None:
     token = getattr(config, "RUNNER_BOT_TOKEN", "")
     if not token:
-        logger.info("RUNNER_BOT_TOKEN not set; skipping Runner Bot.")
+        logger.warning("RUNNER_BOT_TOKEN not set; skipping Runner Bot.")
         return
 
     from quizbot.runner_bot import bot as runner_mod
@@ -150,7 +69,7 @@ async def _run_runner_bot() -> None:
     for fn_name in ("run_runner_bot", "start_runner_bot", "run_bot", "start_bot", "main"):
         fn = getattr(runner_mod, fn_name, None)
         if callable(fn):
-            await _call_maybe_async(fn)
+            await _call_entry(fn)
             return
 
     raise RuntimeError("No entry function found in quizbot.runner_bot.bot")
@@ -159,7 +78,7 @@ async def _run_runner_bot() -> None:
 async def main() -> None:
     port = int(getattr(config, "PORT", 8000) or 8000)
     web_runner = await _start_web_server(port)
-    db_mod = await _init_database()
+    await init_db()
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -185,8 +104,8 @@ async def main() -> None:
 
     if not tasks:
         logger.error("No bot tokens configured. Set BOT_TOKEN or CREATOR_BOT_TOKEN.")
+        await close_db()
         await web_runner.cleanup()
-        await _close_database(db_mod)
         return
 
     stop_task = asyncio.create_task(stop_event.wait(), name="stop_watcher")
@@ -211,7 +130,7 @@ async def main() -> None:
             if not t.done():
                 t.cancel()
         await asyncio.gather(*(pending or all_waitables), return_exceptions=True)
-        await _close_database(db_mod)
+        await close_db()
         await web_runner.cleanup()
         logger.info("Shutdown complete.")
 
