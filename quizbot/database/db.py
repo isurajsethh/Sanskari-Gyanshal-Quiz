@@ -179,6 +179,9 @@ class AsyncSQLiteDB:
                 await asyncio.to_thread(conn.close)
 
 
+Database = AsyncSQLiteDB
+
+
 def _resolve_db_path() -> str:
     env_path = os.getenv("DATABASE_PATH") or os.getenv("DB_PATH")
     if env_path:
@@ -214,3 +217,13 @@ def get_db() -> AsyncSQLiteDB:
     if _DB_INSTANCE is None:
         raise RuntimeError("Database not initialized. Call init_db(...) at startup.")
     return _DB_INSTANCE
+
+
+__all__ = [
+    "AsyncCursor",
+    "AsyncSQLiteDB",
+    "Database",
+    "init_db",
+    "close_db",
+    "get_db",
+]
